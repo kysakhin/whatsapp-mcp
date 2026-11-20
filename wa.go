@@ -36,7 +36,7 @@ type WA struct {
 	OnHistory func(syncType waHistorySync.HistorySync_HistorySyncType, progress uint32, conversations, saved int)
 
 	mu           sync.Mutex
-	waiters      map[string][]chan int                // raw chat JID -> waiting on-demand history requests
+	waiters      map[string][]chan int              // raw chat JID -> waiting on-demand history requests
 	retryWaiters map[string]chan *events.MediaRetry // message ID -> waiting media re-upload request
 }
 

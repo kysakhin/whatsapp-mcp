@@ -46,7 +46,7 @@ Add this to `~/Library/Application Support/Claude/claude_desktop_config.json`, t
 claude mcp add --scope user whatsapp -- /Users/akhin/cooking/whatsapp-mcp/bin/whatsapp-mcp serve
 ```
 
-You can run several servers at once (for example, two Claude windows). The first one holds the WhatsApp connection. The others serve from the shared cache and take over if the first one quits. `load_older_messages` and downloading new attachments only work in the process that holds the connection.
+You can run several servers at once (for example, two Claude windows). The first one holds the WhatsApp connection. The others serve from the shared cache and take over if the first one quits. `load_older_messages` and asking the phone to re-upload an expired attachment only work in the process that holds the connection. The others can still download attachments that haven't expired.
 
 After rebuilding the binary, restart Claude so it runs the new version.
 
@@ -85,7 +85,7 @@ Messages are shown like this:
 | Text, CSV, JSON | As-is |
 | Audio, video, other | File info and the saved path only |
 
-WhatsApp's servers only keep files for a while. If one has expired, the server asks your phone to upload it again, which only works if the file is still on the phone.
+WhatsApp's servers only keep files for a while (in practice, a few weeks). If one has expired, the server asks your phone to upload it again. That only works if the file is still on the phone, and for some older files the phone encrypts the new upload with a key a linked device never receives, so those can't be read here.
 
 Nothing in this server can send messages.
 

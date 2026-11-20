@@ -2,8 +2,14 @@ package main
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,8 +19,10 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/xuri/excelize/v2"
+	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
+	"golang.org/x/crypto/hkdf"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -280,5 +288,33 @@ func TestExtractText(t *testing.T) {
 	ci := contextInfo(&waE2E.Message{ImageMessage: &waE2E.ImageMessage{ContextInfo: &waE2E.ContextInfo{StanzaID: proto.String("q1")}}})
 	if ci.GetStanzaID() != "q1" {
 		t.Error("contextInfo should find reply info inside image messages")
+	}
+}
+
+func TestDecryptMedia(t *testing.T) {
+	plain := []byte("hello, this is a WhatsApp attachment that spans several AES blocks")
+	mediaKey := bytes.Repeat([]byte{7}, 32)
+	keys := make([]byte, 112)
+	io.ReadFull(hkdf.New(sha256.New, mediaKey, nil, []byte(whatsmeow.MediaDocument)), keys)
+	iv, ck, mk := keys[:16], keys[16:48], keys[48:80]
+	pad := aes.BlockSize - len(plain)%aes.BlockSize
+	padded := append(append([]byte{}, plain...), bytes.Repeat([]byte{byte(pad)}, pad)...)
+	block, _ := aes.NewCipher(ck)
+	ct := make([]byte, len(padded))
+	cipher.NewCBCEncrypter(block, iv).CryptBlocks(ct, padded)
+	h := hmac.New(sha256.New, mk)
+	h.Write(iv)
+	h.Write(ct)
+	body := append(ct, h.Sum(nil)[:10]...)
+	enc, file := sha256.Sum256(body), sha256.Sum256(plain)
+
+	got, err := decryptMedia(body, mediaKey, whatsmeow.MediaDocument, enc[:], file[:])
+	if err != nil || !bytes.Equal(got, plain) {
+		t.Fatalf("decrypt: %q %v", got, err)
+	}
+	body[3] ^= 1
+	enc2 := sha256.Sum256(body)
+	if _, err := decryptMedia(body, mediaKey, whatsmeow.MediaDocument, enc2[:], file[:]); err == nil {
+		t.Fatal("tampered file was accepted")
 	}
 }

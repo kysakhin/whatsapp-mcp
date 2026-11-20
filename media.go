@@ -108,32 +108,50 @@ func (wa *WA) DownloadAttachment(ctx context.Context, m *StoredMessage, canConne
 		att.Size = st.Size()
 		return att, nil
 	}
+	var data []byte
+	var err error
 	if !canConnect || !wa.connected() {
-		return nil, errors.New("not downloaded yet, and this server instance isn't connected to WhatsApp right now")
+		// Another process holds the WhatsApp connection; fetch from the CDN directly.
+		data, err = downloadDirect(ctx, md.msg)
+		if err != nil {
+			if isGone(err) {
+				return nil, errors.New("the file has expired on WhatsApp's servers, and asking the phone to re-upload it needs the WhatsApp connection, which another whatsapp-mcp process (e.g. another Claude window) is holding; try again from that one, or close it")
+			}
+			return nil, fmt.Errorf("downloading: %w", err)
+		}
+		return att, wa.saveAttachment(att, data)
 	}
-	data, err := wa.C().Download(ctx, md.msg)
+	data, err = wa.C().Download(ctx, md.msg)
 	if err != nil && isGone(err) {
 		wa.log.Infof("media for %s expired on server; asking phone to re-upload", m.ID)
 		if err := wa.requestReupload(ctx, m, md); err != nil {
 			return nil, err
 		}
 		data, err = wa.C().Download(ctx, md.msg)
+		if errors.Is(err, whatsmeow.ErrInvalidMediaEncSHA256) {
+			return nil, errors.New("the phone re-uploaded this file, but encrypted with a key this linked device doesn't have, so it can't be read here; open it on the phone instead")
+		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("downloading: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, err
+	return att, wa.saveAttachment(att, data)
+}
+
+func (wa *WA) saveAttachment(att *Attachment, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(att.Path), 0o700); err != nil {
+		return err
 	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		return nil, err
+	if err := os.WriteFile(att.Path, data, 0o600); err != nil {
+		return err
 	}
 	att.Size = int64(len(data))
-	return att, nil
+	return nil
 }
 
 func isGone(err error) bool {
-	return errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith404) ||
+	return errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith403) ||
+		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith404) ||
 		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith410) ||
 		errors.Is(err, whatsmeow.ErrNoURLPresent)
 }
